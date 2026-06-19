@@ -1,0 +1,2 @@
+- [TruthEngine search architecture](truth-engine-search.md) — search-first app (DDG + Wikipedia, free), never AI-driven; backend at /api/search/quick and /api/search/deep
+- [TruthEngine JSX convention](truth-engine-search.md) — all truth-engine components are .jsx (not .tsx); chat-area class must wrap ChatFeed output for flex layout to work

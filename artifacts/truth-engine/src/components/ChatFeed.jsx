@@ -2,982 +2,558 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useEngine } from '../contexts/EngineContext';
 import { useAuth } from '../contexts/AuthContext';
-import { 
-  ArrowUp, 
-  HelpCircle, 
-  Bookmark, 
-  BookmarkCheck, 
-  ExternalLink, 
-  ShieldAlert, 
-  Award, 
-  FileText, 
-  ChevronDown, 
-  ChevronUp, 
-  Scale, 
-  Menu,
-  Sun,
-  Moon,
-  Trash2,
-  Paperclip,
-  CheckCircle,
-  Clock,
-  Sparkles,
-  Search,
-  Database
+import {
+  ArrowUp, Bookmark, BookmarkCheck, ExternalLink, ShieldAlert, Award,
+  FileText, ChevronDown, ChevronUp, Menu, Sun, Moon, Trash2, Paperclip,
+  CheckCircle, Clock, Sparkles, Search, Copy, Check, Zap, Globe, Info,
+  RotateCcw, AlignLeft, List, BarChart2, ArrowRight
 } from 'lucide-react';
 
-// Custom lightweight Markdown-to-HTML parser for ChatGPT style clean typography
+// ─── Markdown Parser ────────────────────────────────────────────────────────
 const formatMarkdown = (text) => {
   if (!text) return '';
-
-  // Clean redundant synthesis report notes/headers
-  let cleanText = text
-    .replace(/^Rule-Based Summary:\s*/i, '')
-    .replace(/^\*Note: This synthesis report was compiled deterministically on your local device using TruthEngine's client-side rule-based fact comparison and deduplication algorithms \(zero AI model tokens used\)\.\*/i, '')
-    .trim();
-
-  const lines = cleanText.split('\n');
-  let inList = false;
-  const processedLines = [];
+  let clean = text.replace(/^Rule-Based Summary:\s*/i, '').trim();
+  const lines = clean.split('\n');
+  let inList = false, inNumList = false;
+  const out = [];
 
   for (let line of lines) {
-    let trimmed = line.trim();
-
-    // Headers
-    if (trimmed.startsWith('### ')) {
-      if (inList) { processedLines.push('</ul>'); inList = false; }
-      processedLines.push(`<h4 class="md-h4">${trimmed.slice(4)}</h4>`);
+    const t = line.trim();
+    if (!t) { if (inList) { out.push('</ul>'); inList = false; } if (inNumList) { out.push('</ol>'); inNumList = false; } out.push('<br/>'); continue; }
+    if (t.startsWith('### ')) { if (inList) { out.push('</ul>'); inList = false; } if (inNumList) { out.push('</ol>'); inNumList = false; } out.push(`<h4 class="md-h4">${inline(t.slice(4))}</h4>`); continue; }
+    if (t.startsWith('## ')) { if (inList) { out.push('</ul>'); inList = false; } if (inNumList) { out.push('</ol>'); inNumList = false; } out.push(`<h3 class="md-h3">${inline(t.slice(3))}</h3>`); continue; }
+    if (t.startsWith('# ')) { if (inList) { out.push('</ul>'); inList = false; } if (inNumList) { out.push('</ol>'); inNumList = false; } out.push(`<h2 class="md-h2">${inline(t.slice(2))}</h2>`); continue; }
+    if (/^\d+\.\s/.test(t)) {
+      if (inList) { out.push('</ul>'); inList = false; }
+      if (!inNumList) { out.push('<ol class="md-ol">'); inNumList = true; }
+      out.push(`<li>${inline(t.replace(/^\d+\.\s/, ''))}</li>`);
       continue;
     }
-    if (trimmed.startsWith('## ')) {
-      if (inList) { processedLines.push('</ul>'); inList = false; }
-      processedLines.push(`<h3 class="md-h3">${trimmed.slice(3)}</h3>`);
+    if (t.startsWith('- ') || t.startsWith('* ')) {
+      if (inNumList) { out.push('</ol>'); inNumList = false; }
+      if (!inList) { out.push('<ul class="md-ul">'); inList = true; }
+      out.push(`<li>${inline(t.slice(2))}</li>`);
       continue;
     }
-    if (trimmed.startsWith('# ')) {
-      if (inList) { processedLines.push('</ul>'); inList = false; }
-      processedLines.push(`<h2 class="md-h2">${trimmed.slice(2)}</h2>`);
-      continue;
-    }
-
-    // Unordered list items
-    const listMatch = trimmed.match(/^[-*+]\s+(.*)/);
-    const numListMatch = trimmed.match(/^\d+\.\s+(.*)/);
-    if (listMatch || numListMatch) {
-      if (!inList) {
-        processedLines.push('<ul class="md-ul">');
-        inList = true;
-      }
-      const itemText = listMatch ? listMatch[1] : numListMatch[1];
-      processedLines.push(`<li class="md-li">${itemText}</li>`);
-      continue;
-    }
-
-    // End list if needed
-    if (inList && trimmed !== '') {
-      processedLines.push('</ul>');
-      inList = false;
-    }
-
-    if (trimmed === '') {
-      processedLines.push('<div class="md-space"></div>');
-    } else {
-      processedLines.push(`<p class="md-p">${trimmed}</p>`);
-    }
+    if (t.startsWith('> ')) { if (inList) { out.push('</ul>'); inList = false; } if (inNumList) { out.push('</ol>'); inNumList = false; } out.push(`<blockquote class="md-blockquote">${inline(t.slice(2))}</blockquote>`); continue; }
+    if (inList) { out.push('</ul>'); inList = false; }
+    if (inNumList) { out.push('</ol>'); inNumList = false; }
+    out.push(`<p class="md-p">${inline(t)}</p>`);
   }
-
-  if (inList) {
-    processedLines.push('</ul>');
-  }
-
-  let result = processedLines.join('\n');
-
-  // Bold
-  result = result.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-  // Italic
-  result = result.replace(/\*(.*?)\*/g, '<em>$1</em>');
-  // Monospace
-  result = result.replace(/`(.*?)`/g, '<code class="md-code">$1</code>');
-
-  return result;
+  if (inList) out.push('</ul>');
+  if (inNumList) out.push('</ol>');
+  return out.join('');
 };
 
-// Render citation index tags inline
-const renderCitations = (htmlText, sources = []) => {
-  if (!htmlText) return '';
-  return htmlText.replace(/\[(\d+)\]/g, (match, num) => {
-    const index = parseInt(num);
-    const source = sources.find(s => s.index === index);
-    const title = source ? source.title.replace(/"/g, '&quot;') : `Source [${index}]`;
-    const url = source ? source.url : '#';
-    return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="citation-pin" title="${title}">${index}</a>`;
-  });
+const inline = (text) => text
+  .replace(/`([^`]+)`/g, '<code class="md-code">$1</code>')
+  .replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>')
+  .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+  .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+  .replace(/~~([^~]+)~~/g, '<del>$1</del>');
+
+// ─── Domain Favicon ─────────────────────────────────────────────────────────
+const FaviconImg = ({ url }) => {
+  const [err, setErr] = useState(false);
+  try {
+    const host = new URL(url).hostname;
+    if (err) return <Globe size={12} style={{ color: 'var(--text-muted)' }} />;
+    return <img src={`https://www.google.com/s2/favicons?domain=${host}&sz=16`} width={14} height={14} alt="" onError={() => setErr(true)} style={{ borderRadius: 2, flexShrink: 0 }} />;
+  } catch { return <Globe size={12} style={{ color: 'var(--text-muted)' }} />; }
 };
 
-export default function ChatFeed({ setSidebarOpen, sidebarOpen }) {
-  const { 
-    executeSearch, 
-    loading, 
-    statusText, 
-    activeMessages, 
-    savedItems, 
-    toggleSaveResult,
-    settings,
-    saveSettings,
-    dailyUsage,
-    searchFocus,
-    setSearchFocus,
-    searchTimeframe,
-    setSearchTimeframe
-  } = useEngine();
+const getDomain = (url) => { try { return new URL(url).hostname.replace('www.', ''); } catch { return url; } };
 
+// ─── Score Badge ─────────────────────────────────────────────────────────────
+const ScoreBadge = ({ score, type }) => {
+  const color = score >= 9 ? '#34d399' : score >= 7 ? '#818cf8' : score >= 5 ? '#fbbf24' : '#f87171';
+  const label = score >= 9 ? '✓ High' : score >= 7 ? '· Good' : score >= 5 ? '· Medium' : '⚠ Low';
+  return (
+    <span style={{ fontSize: '0.65rem', fontWeight: 600, color, padding: '1px 6px', borderRadius: 20, background: color + '18', border: `1px solid ${color}30`, whiteSpace: 'nowrap' }}>
+      {label} · {type}
+    </span>
+  );
+};
+
+// ─── Copy Button ─────────────────────────────────────────────────────────────
+const CopyBtn = ({ text, small }) => {
+  const [copied, setCopied] = useState(false);
+  const copy = () => { navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); }); };
+  return (
+    <button onClick={copy} className="icon-btn" title="Copy" style={{ padding: small ? '4px' : '6px 10px', gap: 4, display: 'flex', alignItems: 'center', fontSize: '0.75rem' }}>
+      {copied ? <Check size={13} style={{ color: 'var(--success)' }} /> : <Copy size={13} />}
+      {!small && (copied ? 'Copied' : 'Copy')}
+    </button>
+  );
+};
+
+// ─── Featured Answer (Google AI Overview style) ──────────────────────────────
+const FeaturedAnswer = ({ result }) => {
+  const [expanded, setExpanded] = useState(false);
+  const { featuredAnswer, featuredSource, featuredUrl, questionType, confidenceScore, routedEngine } = result;
+  if (!featuredAnswer) return null;
+
+  const isLong = featuredAnswer.length > 400;
+  const displayText = isLong && !expanded ? featuredAnswer.slice(0, 400) + '...' : featuredAnswer;
+
+  const typeIcons = { definition: <AlignLeft size={14} />, howto: <List size={14} />, comparison: <BarChart2 size={14} />, news: <Zap size={14} />, math: <span style={{ fontSize: '1rem' }}>∑</span> };
+  const typeLabels = { definition: 'Definition', howto: 'How-to', comparison: 'Comparison', news: 'Latest', math: 'Answer', historical: 'Historical', list: 'Overview', general: 'Summary', explanatory: 'Explanation' };
+
+  return (
+    <div className="featured-answer-box">
+      <div className="featured-answer-header">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="featured-badge">
+            <Sparkles size={12} />
+            <span>Featured Answer</span>
+          </div>
+          <span className="type-chip">{typeIcons[questionType] || <Info size={12} />} {typeLabels[questionType] || 'Answer'}</span>
+        </div>
+        <CopyBtn text={featuredAnswer} small />
+      </div>
+
+      <div className="featured-answer-body">
+        <div dangerouslySetInnerHTML={{ __html: formatMarkdown(displayText) }} />
+        {isLong && (
+          <button className="expand-btn" onClick={() => setExpanded(e => !e)}>
+            {expanded ? <><ChevronUp size={13} /> Show less</> : <><ChevronDown size={13} /> Show more</>}
+          </button>
+        )}
+      </div>
+
+      <div className="featured-answer-footer">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          {featuredSource && (
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
+              <Globe size={11} />
+              {featuredUrl
+                ? <a href={featuredUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', textDecoration: 'none' }}>{featuredSource}</a>
+                : featuredSource}
+            </span>
+          )}
+          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <CheckCircle size={11} style={{ color: confidenceScore > 80 ? 'var(--success)' : 'var(--warning)' }} />
+            {confidenceScore}% confidence
+          </span>
+          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{routedEngine}</span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ─── How-To Answer ───────────────────────────────────────────────────────────
+const HowToAnswer = ({ text }) => {
+  if (!text) return null;
+  const steps = text.split(/\n/).map(l => l.trim()).filter(l => /^\d+\./.test(l) || l.startsWith('-') || l.startsWith('•'));
+  if (steps.length < 2) return <div dangerouslySetInnerHTML={{ __html: formatMarkdown(text) }} />;
+  return (
+    <div className="howto-steps">
+      {steps.map((step, i) => (
+        <div key={i} className="howto-step">
+          <div className="step-num">{i + 1}</div>
+          <div className="step-text">{step.replace(/^[\d\.\-•]\s*/, '')}</div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+// ─── Source Card ─────────────────────────────────────────────────────────────
+const SourceCard = ({ source, index }) => {
+  const [exp, setExp] = useState(false);
+  const domain = getDomain(source.url);
+  return (
+    <div className={`source-card ${exp ? 'expanded' : ''}`}>
+      <div className="source-card-main" onClick={() => setExp(e => !e)}>
+        <div className="source-num">{index}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+            <FaviconImg url={source.url} />
+            <span className="source-domain">{domain}</span>
+            <ScoreBadge score={source.score} type={source.type} />
+          </div>
+          <div className="source-title">{source.title}</div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <a href={source.url} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()} className="icon-btn" title="Open">
+            <ExternalLink size={12} />
+          </a>
+          {exp ? <ChevronUp size={13} style={{ color: 'var(--text-muted)' }} /> : <ChevronDown size={13} style={{ color: 'var(--text-muted)' }} />}
+        </div>
+      </div>
+      {exp && source.snippet && (
+        <div className="source-snippet">{source.snippet}</div>
+      )}
+    </div>
+  );
+};
+
+// ─── Timeline ────────────────────────────────────────────────────────────────
+const Timeline = ({ events }) => {
+  if (!events?.length) return null;
+  return (
+    <div className="timeline-section">
+      <h5 className="section-title"><Clock size={14} /> Timeline</h5>
+      <div className="timeline-list">
+        {events.map((ev, i) => (
+          <div key={i} className="timeline-item">
+            <div className="timeline-dot" />
+            <div className="timeline-year">{ev.date}</div>
+            <div className="timeline-event">{ev.event}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// ─── Loading Trace ───────────────────────────────────────────────────────────
+const LoadingTrace = ({ trace, isDeep }) => (
+  <div className="loading-trace">
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+      <div className="pulse-dot" />
+      <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+        {isDeep ? '🔬 Deep Research' : '🔎 Searching...'}
+      </span>
+    </div>
+    {(trace || []).map((step, i) => (
+      <div key={i} className={`trace-step trace-${step.status}`}>
+        <div className="trace-icon">
+          {step.status === 'done' ? <CheckCircle size={13} style={{ color: 'var(--success)' }} /> :
+           step.status === 'active' ? <div className="spinner-xs" /> :
+           <Clock size={13} style={{ color: 'var(--text-muted)' }} />}
+        </div>
+        <div>
+          <div style={{ fontSize: '0.8rem', fontWeight: 600, color: step.status === 'pending' ? 'var(--text-muted)' : 'var(--text-primary)' }}>{step.label}</div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{step.text}</div>
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
+// ─── Result Block ─────────────────────────────────────────────────────────────
+const ResultBlock = ({ message }) => {
+  const { toggleSaveResult, savedItems, executeSearch, executeDeepSearch } = useEngine();
+  const [showTimeline, setShowTimeline] = useState(false);
+  const [showAllSources, setShowAllSources] = useState(false);
+
+  if (message.loading) return <LoadingTrace trace={message.trace} isDeep={message.isDeep} />;
+  if (message.error) return (
+    <div className="error-block">
+      <ShieldAlert size={16} style={{ color: 'var(--error)', flexShrink: 0 }} />
+      <div>
+        <div style={{ fontWeight: 600, color: 'var(--error)', fontSize: '0.85rem' }}>Search Failed</div>
+        <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 4 }}>{message.errorMessage}</div>
+        <button className="btn-secondary" style={{ marginTop: 10, fontSize: '0.78rem' }} onClick={() => executeSearch(message.content)}>
+          <RotateCcw size={12} /> Retry
+        </button>
+      </div>
+    </div>
+  );
+
+  const result = message.results;
+  if (!result) return null;
+
+  const isSaved = savedItems.some(s => s.id === result.id);
+  const visibleSources = showAllSources ? result.sources : result.sources?.slice(0, 4);
+  const hasTimeline = result.timeline?.length > 0;
+
+  return (
+    <div className="result-block">
+      {/* Featured Answer */}
+      <FeaturedAnswer result={result} />
+
+      {/* How-to format if applicable */}
+      {result.questionType === 'howto' && result.detailedAnswer && result.detailedAnswer !== result.featuredAnswer && (
+        <div className="card result-section">
+          <h5 className="section-title"><List size={14} /> Step-by-Step</h5>
+          <HowToAnswer text={result.detailedAnswer} />
+        </div>
+      )}
+
+      {/* Sources */}
+      {result.sources?.length > 0 && (
+        <div className="result-section">
+          <h5 className="section-title"><Globe size={14} /> Sources <span className="count-badge">{result.sources.length}</span></h5>
+          <div className="sources-list">
+            {visibleSources.map((src, i) => <SourceCard key={src.url || i} source={src} index={src.index || i + 1} />)}
+          </div>
+          {result.sources.length > 4 && (
+            <button className="show-more-btn" onClick={() => setShowAllSources(s => !s)}>
+              {showAllSources ? <><ChevronUp size={13} /> Show fewer</> : <><ChevronDown size={13} /> Show {result.sources.length - 4} more sources</>}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Timeline */}
+      {hasTimeline && (
+        <div className="result-section">
+          <button className="section-toggle-btn" onClick={() => setShowTimeline(s => !s)}>
+            <Clock size={14} /> Timeline ({result.timeline.length} events)
+            {showTimeline ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+          {showTimeline && <Timeline events={result.timeline} />}
+        </div>
+      )}
+
+      {/* Deep Search Info */}
+      {result.isDeepSearch && (
+        <div className="deep-search-badge">
+          <Zap size={13} style={{ color: 'var(--accent)' }} />
+          <span>Deep Research — {result.scraped || 0} URLs scraped · Multi-source synthesis</span>
+        </div>
+      )}
+
+      {/* Action Bar */}
+      <div className="result-actions">
+        <button className="icon-btn" onClick={() => toggleSaveResult(result)} title={isSaved ? 'Unsave' : 'Save'}>
+          {isSaved ? <BookmarkCheck size={14} style={{ color: 'var(--success)' }} /> : <Bookmark size={14} />}
+          {isSaved ? 'Saved' : 'Save'}
+        </button>
+        <CopyBtn text={result.featuredAnswer || result.detailedAnswer || ''} />
+        <button className="icon-btn icon-btn-deep" onClick={() => executeDeepSearch(result.query)} title="Deep search">
+          <Search size={14} />
+          Deep Search
+        </button>
+        <span style={{ marginLeft: 'auto', fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+          <CheckCircle size={11} style={{ color: result.confidenceScore > 80 ? 'var(--success)' : 'var(--warning)' }} />
+          {' '}{result.confidenceScore}%
+        </span>
+      </div>
+
+      {/* Follow-up Questions */}
+      {result.followUpQuestions?.length > 0 && (
+        <div className="followup-section">
+          <div className="followup-label">
+            <ArrowRight size={13} />
+            Related Questions
+          </div>
+          <div className="followup-pills">
+            {result.followUpQuestions.map((q, i) => (
+              <button key={i} className="followup-pill" onClick={() => executeSearch(q)}>{q}</button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ─── Welcome Screen ───────────────────────────────────────────────────────────
+const WelcomeScreen = ({ onSearch, suggestions }) => {
+  return (
+    <div className="welcome-container">
+      <div className="welcome-logo-icon">
+        <Sparkles size={24} style={{ color: 'white' }} />
+      </div>
+      <h1 className="welcome-title">Where should we search?</h1>
+      <p className="welcome-sub">Real web search — no API key needed</p>
+      <div className="suggestion-grid">
+        {suggestions.map((s, i) => (
+          <button key={i} className="suggestion-pill" onClick={() => onSearch(s.query)}>
+            <span className="suggestion-title">{s.title}</span>
+            <span className="suggestion-desc">{s.desc}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+// ─── Input Area ───────────────────────────────────────────────────────────────
+const InputArea = ({ onSearch }) => {
+  const { settings, dailyUsage, searchFocus, setSearchFocus, searchTimeframe, setSearchTimeframe } = useEngine();
   const [query, setQuery] = useState('');
-  const [showEvidenceId, setShowEvidenceId] = useState({});
-  const [expandedSourceId, setExpandedSourceId] = useState({});
-  const [darkMode, setDarkMode] = useState(true);
-  const feedEndRef = useRef(null);
+  const [deepMode, setDeepMode] = useState(false);
+  const [timeOpen, setTimeOpen] = useState(false);
+  const textRef = useRef(null);
 
-  // Auto-scroll when active messages change
-  useEffect(() => {
-    feedEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeMessages]);
+  const focusOptions = [
+    { key: 'all', label: '🌐 All' },
+    { key: 'academic', label: '🎓 Academic' },
+    { key: 'government', label: '🏛️ Gov' },
+    { key: 'news', label: '📰 News' },
+    { key: 'docs', label: '📄 Docs' },
+  ];
 
-  useEffect(() => {
-    const isDark = document.documentElement.classList.contains('dark');
-    setDarkMode(isDark);
-  }, []);
+  const timeOptions = ['Anytime', 'Past Day', 'Past Week', 'Past Month', 'Past Year'];
 
-  const toggleTheme = () => {
-    if (darkMode) {
-      document.documentElement.classList.remove('dark');
-      setDarkMode(false);
-      localStorage.setItem('te_theme', 'light');
-    } else {
-      document.documentElement.classList.add('dark');
-      setDarkMode(true);
-      localStorage.setItem('te_theme', 'dark');
-    }
-  };
-
-  const handleSearchSubmit = (e) => {
-    e.preventDefault();
-    if (!query.trim() || loading) return;
-    executeSearch(query.trim());
+  const handleSubmit = () => {
+    const q = query.trim();
+    if (!q) return;
+    onSearch(q, deepMode);
     setQuery('');
   };
 
+  const handleKey = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit(); }
+  };
+
+  const usedPct = Math.min(100, (dailyUsage.count / settings.dailyLimit) * 100);
+
+  return (
+    <div className="input-area">
+      {/* Focus Filters */}
+      <div className="focus-bar">
+        <div className="focus-pills">
+          <span className="focus-label">FOCUS</span>
+          {focusOptions.map(f => (
+            <button key={f.key} className={`focus-pill ${searchFocus === f.key ? 'active' : ''}`} onClick={() => setSearchFocus(f.key)}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <div className="engine-info">
+          <span className="focus-label">ENGINE</span>
+          <span className="engine-chip">
+            <Globe size={11} />
+            {settings.braveKey ? 'Brave' : settings.serperKey ? 'Google' : 'DDG'} + Wiki
+          </span>
+          <span className="focus-label" style={{ marginLeft: 8 }}>TIME</span>
+          <div style={{ position: 'relative' }}>
+            <button className="engine-chip time-chip" onClick={() => setTimeOpen(o => !o)}>
+              <Clock size={11} />
+              {searchTimeframe === 'anytime' ? 'Anytime' : searchTimeframe}
+              <ChevronDown size={11} />
+            </button>
+            {timeOpen && (
+              <div className="time-dropdown">
+                {timeOptions.map(t => (
+                  <button key={t} className={`time-option ${searchTimeframe === t.toLowerCase().replace(/ /g, '_') || (t === 'Anytime' && searchTimeframe === 'anytime') ? 'active' : ''}`}
+                    onClick={() => { setSearchTimeframe(t === 'Anytime' ? 'anytime' : t.toLowerCase().replace(/ /g, '_')); setTimeOpen(false); }}>
+                    {t}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Input Box */}
+      <div className="input-box-wrapper">
+        <div className="input-box">
+          <button className="attach-btn" title="Deep Search mode" onClick={() => setDeepMode(m => !m)}
+            style={{ color: deepMode ? 'var(--accent)' : 'var(--text-muted)' }}>
+            {deepMode ? <Zap size={16} style={{ color: 'var(--accent)' }} /> : <Paperclip size={16} />}
+          </button>
+          <textarea
+            ref={textRef}
+            className="search-textarea"
+            placeholder={deepMode ? "Deep search query..." : "Ask anything or search the web..."}
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={handleKey}
+            rows={1}
+          />
+          <button className={`send-btn ${query.trim() ? 'active' : ''}`} onClick={handleSubmit} disabled={!query.trim()}>
+            <ArrowUp size={16} />
+          </button>
+        </div>
+      </div>
+
+      {/* Status Bar */}
+      <div className="status-bar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span>Limit: {dailyUsage.count} / {settings.dailyLimit}</span>
+          <div className="usage-bar">
+            <div className="usage-bar-fill" style={{ width: `${usedPct}%`, background: usedPct > 80 ? 'var(--error)' : 'var(--accent)' }} />
+          </div>
+        </div>
+        <span>Free · {settings.braveKey || settings.serperKey ? 'API Key active' : 'No key needed'}</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          {deepMode ? <><Zap size={10} style={{ color: 'var(--accent)' }} /> Deep Mode</> : <><Search size={10} /> Quick Search</>}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+// ─── Main ChatFeed ────────────────────────────────────────────────────────────
+export default function ChatFeed({ sidebarOpen, setSidebarOpen }) {
+  const {
+    activeMessages, executeSearch, executeDeepSearch, startNewChat, loading,
+    searchFocus, searchTimeframe, settings
+  } = useEngine();
+  const { user } = useAuth();
+
+  const [theme, setTheme] = useState(localStorage.getItem('te_theme') || 'dark');
+  const feedRef = useRef(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('light', theme === 'light');
+    localStorage.setItem('te_theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    if (feedRef.current) feedRef.current.scrollTop = feedRef.current.scrollHeight;
+  }, [activeMessages]);
+
   const suggestions = [
-    { title: "Artemis II Launch", desc: "NASA crew lunar flight timing & objectives" },
-    { title: "Superconductivity Status", desc: "Room-temperature claims & peer verifications" },
-    { title: "Fed Interest Rates", desc: "Historic Targets set by FOMC in 2025/2026" },
-    { title: "AI Safety Accords", desc: "Bilateral agreements between US & UK" }
+    { title: 'Artemis II Launch', desc: 'NASA crew lunar flight timing', query: 'Artemis II mission launch date' },
+    { title: 'Superconductivity', desc: 'Room-temperature claims & verifications', query: 'room temperature superconductor latest research' },
+    { title: 'Fed Interest Rates', desc: 'Historic targets set by FOMC', query: 'Federal Reserve interest rate history 2024 2025' },
+    { title: 'AI Safety Accords', desc: 'Bilateral agreements between US & UK', query: 'US UK AI safety accord bilateral agreement' },
   ];
 
-  const handleSuggestionClick = (s) => {
-    if (loading) return;
-    executeSearch(s.title + " " + s.desc);
+  const handleSearch = (q, deep = false) => {
+    if (deep) executeDeepSearch(q);
+    else executeSearch(q);
   };
 
-  const toggleEvidence = (msgId) => {
-    setShowEvidenceId(prev => ({ ...prev, [msgId]: !prev[msgId] }));
-  };
-
-  const toggleSourceExpand = (sourceIdx) => {
-    setExpandedSourceId(prev => ({ ...prev, [sourceIdx]: !prev[sourceIdx] }));
-  };
-
-  const getConfidenceColor = (score) => {
-    if (score >= 80) return 'var(--success)';
-    if (score >= 50) return 'var(--warning)';
-    return 'var(--error)';
-  };
+  const isEmpty = !activeMessages || activeMessages.length === 0;
 
   return (
     <div className="chat-area">
-      {/* Mobile Nav Header */}
-      <header className="mobile-nav-header">
-        <button className="input-option-btn" onClick={() => setSidebarOpen(!sidebarOpen)}>
-          <Menu size={20} />
+      {/* Mobile Header */}
+      <div className="mobile-header">
+        <button className="mobile-menu-btn icon-btn" onClick={() => setSidebarOpen && setSidebarOpen(o => !o)}>
+          <Menu size={18} />
         </button>
-        <span style={{ fontWeight: 'bold', fontSize: '1rem' }}>TruthEngine</span>
-        <button className="input-option-btn" onClick={toggleTheme}>
-          {darkMode ? <Sun size={18} /> : <Moon size={18} />}
-        </button>
-      </header>
-
-      {/* Desktop Header Quick Theme Action */}
-      <div style={{ position: 'absolute', top: '1rem', right: '1.5rem', zIndex: 5, display: 'flex', gap: '0.5rem' }} className="hide-mobile">
-        <button className="btn btn-secondary btn-icon" onClick={toggleTheme} title="Toggle theme">
-          {darkMode ? <Sun size={16} /> : <Moon size={16} />}
+        <div className="mobile-logo">
+          <Sparkles size={15} style={{ color: 'var(--accent)' }} />
+          <span>TruthEngine</span>
+        </div>
+        <button className="icon-btn" onClick={() => setTheme(t => t === 'dark' ? 'light' : 'dark')}>
+          {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </button>
       </div>
 
-      {/* Chat Messages Feed */}
-      <div className="chat-feed">
-        {activeMessages.length === 0 ? (
-          /* Welcome Screen */
-          <div className="welcome-container">
-            <div className="welcome-logo-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ width: '2.5rem', height: '2.5rem' }}>
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-                <circle cx="12" cy="11" r="3"/>
-                <line x1="12" y1="14" x2="12" y2="17"/>
-              </svg>
-            </div>
-            <h1 className="welcome-title">Where should we search?</h1>
-            
-            <div className="quick-suggestions">
-              {suggestions.map((s, idx) => (
-                <button
-                  key={idx}
-                  className="suggestion-pill-card"
-                  onClick={() => handleSuggestionClick(s)}
-                >
-                  <span className="suggestion-pill-title">{s.title}</span>
-                  <span style={{ fontSize: '0.75rem', opacity: 0.8 }}>{s.desc}</span>
-                </button>
-              ))}
-            </div>
+      {/* Desktop theme toggle */}
+      <button
+        className="theme-toggle-desktop"
+        onClick={() => setTheme(t => t === 'dark' ? 'light' : 'dark')}
+        title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+      >
+        {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+      </button>
+
+      {/* Scrollable feed */}
+      <div ref={feedRef} className="chat-feed">
+        {isEmpty ? (
+          <div className="chat-feed-container" style={{ justifyContent: 'center', minHeight: '100%' }}>
+            <WelcomeScreen onSearch={(q) => handleSearch(q)} suggestions={suggestions} />
           </div>
         ) : (
-          /* Messages List */
           <div className="chat-feed-container">
             {activeMessages.map((msg) => (
-              <div key={msg.id} className={`message-bubble ${msg.role}`}>
-                
+              <div key={msg.id} className={`message-row ${msg.role}`}>
                 {msg.role === 'user' ? (
-                  /* User Bubble */
-                  <div className="message-bubble-content">
-                    {msg.content}
-                  </div>
+                  <div className="user-message">{msg.content}</div>
                 ) : (
-                  /* Assistant Bubble */
-                  <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
-                    <div className="assistant-avatar-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', marginBottom: '0.75rem' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <div className="asst-avatar">T</div>
-                        <span className="asst-name" style={{ fontWeight: '700', fontSize: '0.9rem' }}>TruthEngine</span>
-                      </div>
-                      
-                      {msg.results && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                          {msg.results.routedEngine && (
-                            <span className="badge-engine">{msg.results.routedEngine}</span>
-                          )}
-                          {msg.results.confidenceScore && (
-                            <span className="badge-confidence" style={{ 
-                              backgroundColor: `${getConfidenceColor(msg.results.confidenceScore)}12`,
-                              borderColor: `${getConfidenceColor(msg.results.confidenceScore)}40`,
-                              color: getConfidenceColor(msg.results.confidenceScore)
-                            }}>
-                              {msg.results.confidenceScore}% Trust
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {msg.loading && (
-                      /* Pipeline Tracer Animation Widget */
-                      <div className="pipeline-tracer-container">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
-                          <div className="chat-spinner"></div>
-                          <span style={{ fontSize: '0.9rem', fontWeight: 'bold', color: 'var(--accent)' }}>
-                            {msg.statusText || statusText}
-                          </span>
-                        </div>
-                        
-                        <div className="pipeline-steps-list">
-                          {msg.trace?.map((t) => (
-                            <div key={t.id} className={`pipeline-step-item ${t.status}`}>
-                              <div className="pipeline-step-status-icon">
-                                {t.status === 'done' && <CheckCircle size={10} style={{ color: 'var(--success)' }} />}
-                                {t.status === 'active' && <Clock size={10} className="spinner-rotate" style={{ color: 'var(--accent)' }} />}
-                                {t.status === 'pending' && <span style={{ fontSize: '0.5rem', opacity: 0.35 }}>○</span>}
-                              </div>
-                              <div className="pipeline-step-details">
-                                <div className="pipeline-step-label">{t.label}</div>
-                                <div className="pipeline-step-text">{t.text}</div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {msg.error && (
-                      /* Error bubble */
-                      <div className="alert-box alert-error">
-                        <ShieldAlert size={16} />
-                        <span>Search failed: {msg.errorMessage}</span>
-                      </div>
-                    )}
-
-                    {msg.results && (
-                      /* Structured Factual Output */
-                      <div className="result-layout" style={{ width: '100%' }}>
-                        
-                        {/* Compact Cite Sources row (Perplexity-style favicons) */}
-                        {msg.results.sources && msg.results.sources.length > 0 && (
-                          <div className="cited-sources-compact-row">
-                            {msg.results.sources.map((source) => {
-                              let domain = '';
-                              try {
-                                domain = new URL(source.url).hostname.replace('www.', '');
-                              } catch (_) {
-                                domain = 'Source';
-                              }
-                              const faviconUrl = `https://www.google.com/s2/favicons?sz=64&domain=${domain}`;
-                              return (
-                                <div 
-                                  key={source.index} 
-                                  className={`source-chip ${expandedSourceId[source.index] ? 'active' : ''}`}
-                                  onClick={() => toggleSourceExpand(source.index)}
-                                >
-                                  <span className="source-chip-index">{source.index}</span>
-                                  <img 
-                                    src={faviconUrl} 
-                                    alt={domain} 
-                                    onError={(e) => { e.target.style.display = 'none'; }} 
-                                    className="source-chip-icon"
-                                  />
-                                  <span className="source-chip-domain">{domain}</span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {/* Inline Expandable Raw Content Preview Panels */}
-                        {msg.results.sources?.map((source) => {
-                          if (!expandedSourceId[source.index]) return null;
-                          return (
-                            <div key={`preview-${source.index}`} className="source-preview-panel">
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
-                                <strong style={{ fontSize: '0.75rem', color: 'var(--accent)' }}>[{source.index}] {source.title}</strong>
-                                <a href={source.url} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.65rem', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '0.25rem', textDecoration: 'none' }}>
-                                  Visit website <ExternalLink size={10} />
-                                </a>
-                              </div>
-                              <div className="source-preview-text">
-                                {source.snippet || 'No scraped content body available.'}
-                              </div>
-                            </div>
-                          );
-                        })}
-
-                        {/* Detailed Answer parsed markdown with citation tags */}
-                        <div style={{ marginTop: '0.5rem' }}>
-                          <div 
-                            className="answer-detailed-box"
-                            dangerouslySetInnerHTML={{ __html: renderCitations(formatMarkdown(msg.results.detailedAnswer), msg.results.sources) }}
-                          />
-                        </div>
-
-                        {/* Contradictions / Bias found */}
-                        {msg.results.contradictions && (
-                          <div className="alert-box alert-warning" style={{ margin: '0.75rem 0', padding: '0.75rem' }}>
-                            <Scale size={16} style={{ flexShrink: 0 }} />
-                            <div style={{ fontSize: '0.825rem' }}>
-                              <strong>Sources Conflict:</strong> {msg.results.contradictions}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Chronological Timeline (Rendered only if valid timeline elements are present) */}
-                        {msg.results.timeline && msg.results.timeline.length >= 2 && (
-                          <div className="card timeline-card-wrapper" style={{ padding: '1.25rem', marginTop: '1rem' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.25rem' }}>
-                              <span style={{ fontSize: '1rem' }}>📅</span>
-                              <span style={{ fontSize: '0.85rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>Chronological Timeline</span>
-                            </div>
-                            <div className="vertical-timeline-flow">
-                              {msg.results.timeline.map((event, idx) => (
-                                <div key={idx} className="timeline-node">
-                                  <div className="timeline-node-time">{event.date}</div>
-                                  <div className="timeline-node-body">
-                                    <p style={{ margin: '0', fontSize: '0.8rem', color: 'var(--text-primary)' }}>
-                                      {event.event}
-                                    </p>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Dynamic Specifications / Metric Tables (Excludes failed scrapes tables) */}
-                        {msg.results.tables && msg.results.tables.length > 0 && 
-                          msg.results.tables.filter(table => 
-                            table.rows && table.rows.length > 0 && 
-                            !table.rows.some(row => row.some(cell => typeof cell === 'string' && (cell.toLowerCase().includes('failed') || cell.toLowerCase().includes('[scrape'))))
-                          ).map((table, tIdx) => (
-                            <div key={tIdx} className="card table-card-wrapper" style={{ padding: '1.25rem', marginTop: '1rem', overflowX: 'auto' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
-                                <span style={{ fontSize: '1rem' }}>📊</span>
-                                <span style={{ fontSize: '0.85rem', fontWeight: 'bold', color: 'var(--text-primary)' }}>{table.title || 'Extracted Factual Matrix'}</span>
-                              </div>
-                              <table className="modern-facts-table">
-                                <thead>
-                                  <tr>
-                                    {table.headers.map((h, hIdx) => (
-                                      <th key={hIdx}>{h}</th>
-                                    ))}
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {table.rows.map((row, rIdx) => (
-                                    <tr key={rIdx}>
-                                      {row.map((cell, cIdx) => (
-                                        <td key={cIdx}>{cell}</td>
-                                      ))}
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          ))
-                        }
-
-                        {/* Suggested Follow-up Questions pills */}
-                        {msg.results.followUpQuestions && msg.results.followUpQuestions.length > 0 && (
-                          <div style={{ marginTop: '1.25rem' }}>
-                            <span style={{ fontSize: '0.7rem', fontWeight: 'bold', color: 'var(--text-muted)', display: 'block', marginBottom: '0.5rem', letterSpacing: '0.02em' }}>SUGGESTED FOLLOW-UPS</span>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                              {msg.results.followUpQuestions.map((qText, qIdx) => (
-                                <button
-                                  key={qIdx}
-                                  type="button"
-                                  className="follow-up-pill-btn"
-                                  onClick={() => executeSearch(qText)}
-                                >
-                                  <span>{qText}</span>
-                                  <span style={{ color: 'var(--accent)', marginLeft: '0.25rem' }}>→</span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Save Bookmark button */}
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem' }}>
-                          <button 
-                            className="btn btn-secondary"
-                            onClick={() => toggleSaveResult(msg.results)}
-                            style={{ padding: '0.3rem 0.65rem', fontSize: '0.75rem', gap: '0.25rem' }}
-                          >
-                            {savedItems.some(item => item.id === msg.results.id) ? (
-                              <>
-                                <BookmarkCheck size={12} style={{ color: 'var(--success)' }} />
-                                <span style={{ color: 'var(--success)' }}>Saved</span>
-                              </>
-                            ) : (
-                              <>
-                                <Bookmark size={12} />
-                                <span>Save Report</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-
-                      </div>
-                    )}
-                  </div>
+                  <ResultBlock message={msg} />
                 )}
-
               </div>
             ))}
-            <div ref={feedEndRef} />
           </div>
         )}
       </div>
 
-      {/* Bottom Sticky Search Console */}
-      <div className="chat-input-sticky">
-        <div className="chat-input-container">
-          
-          {/* Perplexity-style Search Focus, Timeframe, and Synthesis selection row */}
-          <div className="input-filters-row">
-            <div className="focus-filters-group">
-              <span className="filter-label">Focus:</span>
-              {[
-                { id: 'all', label: 'All', icon: '🌐' },
-                { id: 'academic', label: 'Academic', icon: '🎓' },
-                { id: 'government', label: 'Gov', icon: '🏛️' },
-                { id: 'news', label: 'News', icon: '📰' },
-                { id: 'docs', label: 'Official Docs', icon: '📄' }
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={`focus-filter-btn ${searchFocus === f.id ? 'active' : ''}`}
-                  onClick={() => setSearchFocus(f.id)}
-                >
-                  <span style={{ marginRight: '0.2rem' }}>{f.icon}</span>
-                  <span>{f.label}</span>
-                </button>
-              ))}
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                <span className="filter-label">Engine:</span>
-                <div style={{ display: 'flex', backgroundColor: 'var(--bg-input)', border: '1px solid var(--card-border)', borderRadius: '12px', padding: '0.15rem' }}>
-                  <button 
-                    type="button" 
-                    className={`focus-filter-btn ${settings.synthesisMode === 'ai' ? 'active' : ''}`}
-                    onClick={() => saveSettings({ ...settings, synthesisMode: 'ai' })}
-                    style={{ fontSize: '0.7rem', padding: '0.15rem 0.4rem', border: 'none', margin: '0' }}
-                  >
-                    AI 🤖
-                  </button>
-                  <button 
-                    type="button" 
-                    className={`focus-filter-btn ${settings.synthesisMode === 'rule-based' ? 'active' : ''}`}
-                    onClick={() => saveSettings({ ...settings, synthesisMode: 'rule-based' })}
-                    style={{ fontSize: '0.7rem', padding: '0.15rem 0.4rem', border: 'none', margin: '0' }}
-                  >
-                    Rules ⚙️
-                  </button>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                <span className="filter-label">Time:</span>
-                <select
-                  className="timeframe-select"
-                  value={searchTimeframe}
-                  onChange={(e) => setSearchTimeframe(e.target.value)}
-                >
-                  <option value="anytime">Anytime</option>
-                  <option value="d">Past 24h</option>
-                  <option value="w">Past Week</option>
-                  <option value="m">Past Month</option>
-                  <option value="y">Past Year</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <form onSubmit={handleSearchSubmit} className="chat-input-pill">
-            <button type="button" className="input-option-btn" title="Attach context options">
-              <Paperclip size={18} />
-            </button>
-            <input
-              type="text"
-              className="chat-input-field"
-              placeholder="Ask anything or lookup web facts..."
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              disabled={loading}
-            />
-            <button 
-              type="submit" 
-              className="btn btn-primary btn-icon" 
-              style={{ width: '32px', height: '32px', borderRadius: '50%' }}
-              disabled={loading || !query.trim()}
-            >
-              <ArrowUp size={16} />
-            </button>
-          </form>
-          
-          <div style={{ display: 'flex', justifyContent: 'center', fontSize: '0.7rem', color: 'var(--text-muted)', gap: '1rem', marginTop: '0.25rem' }}>
-            <span>Limit: {dailyUsage.count} / {settings.dailyLimit} queries</span>
-            <span>•</span>
-            <span>Synthesis: {settings.synthesisMode === 'rule-based' ? 'Deterministic local rules' : `AI (${settings.llmProvider.toUpperCase()})`}</span>
-            <span>•</span>
-            <span>Zero-Knowledge Verification Mode</span>
-          </div>
-        </div>
-      </div>
-      
-      <style>{`
-        .hide-mobile {
-          display: flex;
-        }
-
-        .input-filters-row {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: 0.5rem;
-          padding: 0 0.5rem;
-          flex-wrap: wrap;
-          gap: 0.5rem;
-        }
-
-        .focus-filters-group {
-          display: flex;
-          align-items: center;
-          gap: 0.35rem;
-          flex-wrap: wrap;
-        }
-
-        .filter-label {
-          font-size: 0.7rem;
-          font-weight: 700;
-          text-transform: uppercase;
-          color: var(--text-secondary);
-          margin-right: 0.15rem;
-          letter-spacing: 0.05em;
-        }
-
-        .focus-filter-btn {
-          display: flex;
-          align-items: center;
-          background-color: var(--bg-input);
-          border: 1px solid var(--card-border);
-          border-radius: var(--radius-sm);
-          color: var(--text-secondary);
-          font-size: 0.75rem;
-          font-weight: 600;
-          padding: 0.25rem 0.5rem;
-          cursor: pointer;
-          transition: all 0.2s;
-        }
-
-        .focus-filter-btn:hover, .focus-filter-btn.active {
-          background-color: var(--accent-light);
-          border-color: var(--accent);
-          color: var(--text-primary);
-        }
-
-        .timeframe-select {
-          background-color: var(--bg-input);
-          border: 1px solid var(--card-border);
-          border-radius: var(--radius-sm);
-          color: var(--text-primary);
-          font-size: 0.75rem;
-          font-weight: 600;
-          padding: 0.2rem 0.4rem;
-          outline: none;
-          cursor: pointer;
-        }
-
-        /* 4-Layer UI styling elements */
-        .pipeline-tracer-container {
-          background-color: rgba(255, 255, 255, 0.01);
-          border: 1px solid var(--border-color);
-          border-radius: var(--radius-md);
-          padding: 1rem;
-          margin: 0.5rem 0 1rem 0;
-          width: 100%;
-          max-width: 580px;
-          animation: fadeIn 0.3s ease;
-        }
-
-        .pipeline-steps-list {
-          display: flex;
-          flex-direction: column;
-          gap: 0.65rem;
-          border-left: 1px dashed var(--border-color);
-          padding-left: 1.25rem;
-          margin-left: 0.5rem;
-        }
-
-        .pipeline-step-item {
-          display: flex;
-          gap: 0.5rem;
-          position: relative;
-          align-items: flex-start;
-        }
-
-        .pipeline-step-status-icon {
-          position: absolute;
-          left: -1.65rem;
-          top: 0.15rem;
-          width: 12px;
-          height: 12px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-
-        .spinner-rotate {
-          animation: spin 2s linear infinite;
-        }
-
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-
-        .pipeline-step-item.pending {
-          opacity: 0.4;
-        }
-
-        .pipeline-step-label {
-          font-size: 0.75rem;
-          font-weight: 800;
-          color: var(--text-primary);
-        }
-
-        .pipeline-step-text {
-          font-size: 0.7rem;
-          color: var(--text-secondary);
-        }
-
-        /* Timeline styles */
-        .vertical-timeline-flow {
-          display: flex;
-          flex-direction: column;
-          gap: 0.85rem;
-          border-left: 1px dashed var(--border-color);
-          padding-left: 1.25rem;
-          margin-left: 4.5rem;
-        }
-
-        .timeline-node {
-          position: relative;
-          background: rgba(255, 255, 255, 0.01);
-          border: 1px solid var(--border-color);
-          border-radius: var(--radius-sm);
-          padding: 0.5rem 0.75rem;
-        }
-
-        .timeline-node-time {
-          position: absolute;
-          left: -5.75rem;
-          width: 4.5rem;
-          text-align: right;
-          font-weight: 800;
-          font-size: 0.725rem;
-          color: var(--accent);
-          font-family: 'JetBrains Mono', monospace;
-          top: 0.6rem;
-        }
-
-        .timeline-node::before {
-          content: '';
-          position: absolute;
-          left: -1.55rem;
-          top: 0.8rem;
-          width: 8px;
-          height: 8px;
-          border-radius: 50%;
-          background-color: var(--accent);
-          border: 1.5px solid var(--bg-app);
-        }
-
-        /* Modern Table styling */
-        .modern-facts-table {
-          width: 100%;
-          border-collapse: collapse;
-          text-align: left;
-          font-size: 0.8rem;
-          margin-top: 0.5rem;
-        }
-
-        .modern-facts-table th {
-          background-color: rgba(255, 255, 255, 0.01);
-          color: var(--text-secondary);
-          font-weight: 700;
-          padding: 0.5rem 0.75rem;
-          border-bottom: 2px solid var(--border-color);
-          text-transform: uppercase;
-          font-size: 0.65rem;
-          letter-spacing: 0.05em;
-        }
-
-        .modern-facts-table td {
-          padding: 0.5rem 0.75rem;
-          border-bottom: 1px solid var(--border-color);
-          color: var(--text-primary);
-        }
-
-        .modern-facts-table tr:hover td {
-          background-color: rgba(255, 255, 255, 0.01);
-        }
-
-        /* Follow-ups pills */
-        .follow-up-pill-btn {
-          background-color: rgba(255, 255, 255, 0.02);
-          border: 1px solid var(--border-color);
-          border-radius: 16px;
-          color: var(--text-secondary);
-          font-size: 0.725rem;
-          padding: 0.25rem 0.65rem;
-          cursor: pointer;
-          transition: all 0.2s ease;
-          display: flex;
-          align-items: center;
-        }
-
-        .follow-up-pill-btn:hover {
-          background-color: var(--accent-light);
-          border-color: var(--accent);
-          color: var(--text-primary);
-          transform: translateY(-1px);
-        }
-
-        /* Compact Perplexity Cited Sources styles */
-        .cited-sources-compact-row {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 0.5rem;
-          margin: 0.5rem 0 1rem 0;
-        }
-        .source-chip {
-          display: flex;
-          align-items: center;
-          gap: 0.4rem;
-          background-color: rgba(255, 255, 255, 0.02);
-          border: 1px solid var(--border-color);
-          border-radius: 16px;
-          padding: 0.25rem 0.65rem;
-          font-size: 0.725rem;
-          color: var(--text-secondary);
-          cursor: pointer;
-          transition: all 0.2s ease;
-        }
-        .source-chip:hover, .source-chip.active {
-          background-color: var(--accent-light);
-          border-color: var(--accent);
-          color: var(--text-primary);
-        }
-        .source-chip-index {
-          font-weight: 800;
-          color: var(--accent);
-          font-size: 0.65rem;
-          background: rgba(129, 140, 248, 0.1);
-          border-radius: 50%;
-          width: 14px;
-          height: 14px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-        .source-chip-icon {
-          width: 12px;
-          height: 12px;
-          border-radius: 2px;
-        }
-        .source-chip-domain {
-          font-weight: 500;
-          max-width: 120px;
-          overflow: hidden;
-          text-overflow: ellipsis;
-          white-space: nowrap;
-        }
-        .source-preview-panel {
-          background-color: rgba(255, 255, 255, 0.01);
-          border: 1px solid var(--border-color);
-          border-left: 2.5px solid var(--accent);
-          border-radius: var(--radius-sm);
-          padding: 0.75rem 1rem;
-          margin: 0.5rem 0 1rem 0;
-          animation: slideDown 0.25s ease;
-        }
-        .source-preview-text {
-          font-size: 0.725rem;
-          color: var(--text-secondary);
-          max-height: 150px;
-          overflow-y: auto;
-          white-space: pre-wrap;
-          line-height: 1.45;
-        }
-
-        /* Markdown elements formatting */
-        .md-p {
-          font-size: 0.85rem;
-          line-height: 1.6;
-          color: var(--text-primary);
-          margin-bottom: 0.75rem;
-        }
-        .md-h4 {
-          font-size: 0.95rem;
-          font-weight: 700;
-          color: var(--text-primary);
-          margin-top: 1.25rem;
-          margin-bottom: 0.5rem;
-          letter-spacing: -0.01em;
-        }
-        .md-h3 {
-          font-size: 1.05rem;
-          font-weight: 700;
-          color: var(--text-primary);
-          margin-top: 1.5rem;
-          margin-bottom: 0.5rem;
-          letter-spacing: -0.01em;
-        }
-        .md-h2 {
-          font-size: 1.2rem;
-          font-weight: 800;
-          color: var(--text-primary);
-          margin-top: 1.75rem;
-          margin-bottom: 0.75rem;
-          letter-spacing: -0.02em;
-        }
-        .md-ul {
-          margin-left: 1.25rem;
-          margin-bottom: 0.75rem;
-          list-style-type: disc;
-        }
-        .md-li {
-          font-size: 0.825rem;
-          line-height: 1.55;
-          color: var(--text-primary);
-          margin-bottom: 0.35rem;
-        }
-        .md-code {
-          font-family: var(--font-mono);
-          font-size: 0.75rem;
-          background-color: rgba(255, 255, 255, 0.05);
-          padding: 0.1rem 0.3rem;
-          border-radius: 4px;
-          color: var(--accent);
-        }
-        .md-space {
-          height: 0.5rem;
-        }
-
-        .badge-engine {
-          font-size: 0.65rem;
-          font-weight: 700;
-          color: var(--text-secondary);
-          background-color: rgba(255, 255, 255, 0.04);
-          border: 1px solid var(--border-color);
-          padding: 0.15rem 0.45rem;
-          border-radius: 12px;
-        }
-        
-        .badge-confidence {
-          font-size: 0.65rem;
-          font-weight: 700;
-          border: 1px solid;
-          padding: 0.15rem 0.45rem;
-          border-radius: 12px;
-        }
-
-        @keyframes slideDown {
-          from { opacity: 0; transform: translateY(-5px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-
-        @media(max-width: 768px) {
-          .hide-mobile {
-            display: none !important;
-          }
-          .vertical-timeline-flow {
-            margin-left: 1.5rem;
-          }
-          .timeline-node-time {
-            position: static;
-            width: auto;
-            text-align: left;
-            margin-bottom: 0.25rem;
-          }
-          .timeline-node::before {
-            left: -1.55rem;
-            top: 0.6rem;
-          }
-        }
-      `}</style>
+      {/* Sticky Input */}
+      <InputArea onSearch={handleSearch} />
     </div>
   );
 }
